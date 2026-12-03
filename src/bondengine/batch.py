@@ -17,6 +17,7 @@ from bondengine.pricing import (
 
 MAX_ITERATIONS = 100
 MIN_BLOCK_WIDTH = 4
+TILE_CELLS = 1 << 17
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -101,21 +102,24 @@ def pack(bonds: Sequence[Bond], settlements: date | Sequence[date]) -> PackedBoo
     widths = _block_width(lengths)
     blocks = []
     for width in np.unique(widths[lengths > 0]):
-        rows = np.flatnonzero((widths == width) & (lengths > 0))
-        amounts = np.zeros((rows.size, int(width)))
-        periods = np.zeros((rows.size, int(width)))
-        for r, i in enumerate(rows):
-            k = lengths[i]
-            amounts[r, :k] = profiles[i].amounts
-            periods[r, :k] = profiles[i].periods
-        blocks.append(
-            Block(
-                rows=_frozen(rows),
-                amounts=_frozen(amounts),
-                periods=_frozen(periods),
-                frequency=_frozen(frequency[rows]),
+        same_width = np.flatnonzero((widths == width) & (lengths > 0))
+        tile = max(1, TILE_CELLS // int(width))
+        for start in range(0, same_width.size, tile):
+            rows = same_width[start : start + tile].copy()
+            amounts = np.zeros((rows.size, int(width)))
+            periods = np.zeros((rows.size, int(width)))
+            for r, i in enumerate(rows):
+                k = lengths[i]
+                amounts[r, :k] = profiles[i].amounts
+                periods[r, :k] = profiles[i].periods
+            blocks.append(
+                Block(
+                    rows=_frozen(rows),
+                    amounts=_frozen(amounts),
+                    periods=_frozen(periods),
+                    frequency=_frozen(frequency[rows]),
+                )
             )
-        )
 
     return PackedBook(
         isins=tuple(b.isin for b in bonds),
