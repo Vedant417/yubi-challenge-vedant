@@ -108,7 +108,10 @@ def random_book(n: int, seed: int) -> tuple[list[Bond], np.ndarray]:
 
 def _single_bond(seed: int) -> dict:
     bonds, yields = random_book(SCALAR_SAMPLE, seed)
-    prices = [price_from_yield(b, AS_OF, float(y)).clean_price for b, y in zip(bonds, yields)]
+    prices = [
+        price_from_yield(b, AS_OF, float(y)).clean_price
+        for b, y in zip(bonds, yields, strict=True)
+    ]
     price_ns = _per_call(lambda i: price_from_yield(bonds[i], AS_OF, float(yields[i])), len(bonds))
     yield_ns = _per_call(lambda i: yield_from_price(bonds[i], AS_OF, prices[i]), len(bonds))
     _clear_caches()
@@ -154,7 +157,9 @@ def _batch(n: int, repeat: int, seed: int) -> dict:
         "scalar_per_bond_us": scalar_per_bond * 1e6,
         "batch_per_bond_us": batch_per_bond * 1e6,
         "speedup_vs_scalar": scalar_per_bond / batch_per_bond,
-        "max_abs_yield_diff_vs_scalar": float(np.max(np.abs(result.yield_to_maturity[:k] - scalar))),
+        "max_abs_yield_diff_vs_scalar": float(
+            np.max(np.abs(result.yield_to_maturity[:k] - scalar))
+        ),
         "max_abs_yield_error_vs_truth": float(np.max(np.abs(result.yield_to_maturity - yields))),
         "errors": len(result.errors),
     }
