@@ -65,6 +65,9 @@ class TestKnownValues:
         assert day_count(us, a, b) == 360
         assert day_count(eu, a, mid) + day_count(eu, mid, b) == day_count(eu, a, b) == 360
 
+        a, mid, b = date(2000, 5, 29), date(2000, 5, 30), date(2000, 5, 31)
+        assert day_count(us, a, mid) + day_count(us, mid, b) == day_count(us, a, b) - 1
+
 
 class TestInvariants:
     @given(st.sampled_from(list(DayCount)), dates)

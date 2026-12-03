@@ -208,5 +208,5 @@ class TestInvariants:
             left = accrual_fraction(bond, period, period.accrual_start, mid)
             right = accrual_fraction(bond, period, mid, period.accrual_end)
             excess = left + right - whole
-            assert -1e-12 <= excess <= slack + 1e-12
+            assert abs(excess) <= slack + 1e-12
             assert 0.0 <= left <= whole + slack

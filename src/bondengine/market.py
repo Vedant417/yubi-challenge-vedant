@@ -43,6 +43,9 @@ class ZeroCurve:
         t, r = _nodes("zero curve", self.tenors, self.rates)
         knot_t = np.concatenate(([0.0], t))
         knot_log_df = np.concatenate(([0.0], -r * t))
+        forwards = -np.diff(knot_log_df) / np.diff(knot_t)
+        if (np.abs(forwards) >= 1).any():
+            raise MarketDataError("zero curve: implied forward rates must stay below 100%")
         tail = (knot_log_df[-1] - knot_log_df[-2]) / (knot_t[-1] - knot_t[-2])
         object.__setattr__(self, "tenors", t)
         object.__setattr__(self, "rates", r)
