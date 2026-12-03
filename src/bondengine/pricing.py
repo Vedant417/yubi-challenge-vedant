@@ -8,12 +8,12 @@ from functools import lru_cache
 import numpy as np
 
 from bondengine.bond import Bond
+from bondengine.numerics import SolverError, solve_decreasing
 from bondengine.schedule import accrual_fraction, build_schedule, notional_fraction
 
 YIELD_FLOOR = -0.5
 YIELD_CAP = 5.0
-_PRICE_TOLERANCE = 1e-12
-_MAX_ITERATIONS = 100
+PRICE_TOLERANCE = 1e-12
 
 
 class PricingError(ValueError):
@@ -24,6 +24,7 @@ class PricingError(ValueError):
 class CashflowProfile:
     amounts: np.ndarray
     periods: np.ndarray
+    payment_dates: tuple[date, ...]
     accrued: float
     frequency: int
     ex_coupon: bool
@@ -73,7 +74,14 @@ def cashflow_profile(bond: Bond, settlement: date) -> CashflowProfile:
 
     amounts.flags.writeable = False
     periods.flags.writeable = False
-    return CashflowProfile(amounts, periods, accrued, frequency, ex_coupon)
+    return CashflowProfile(
+        amounts=amounts,
+        periods=periods,
+        payment_dates=tuple(p.payment_date for p in remaining),
+        accrued=accrued,
+        frequency=frequency,
+        ex_coupon=ex_coupon,
+    )
 
 
 def price_from_yield(bond: Bond, settlement: date, ytm: float) -> PriceResult:
@@ -91,32 +99,17 @@ def yield_from_price(bond: Bond, settlement: date, clean_price: float) -> PriceR
 
 
 def solve_yield(profile: CashflowProfile, dirty_target: float) -> float:
-    lo, hi = YIELD_FLOOR, YIELD_CAP
-    if not _dirty(profile, hi) <= dirty_target <= _dirty(profile, lo):
-        raise PricingError(
-            f"dirty price {dirty_target:.6f} implies a yield outside [{lo:.0%}, {hi:.0%}]"
+    try:
+        return solve_decreasing(
+            lambda y: _price_and_slope(profile, y),
+            dirty_target,
+            YIELD_FLOOR,
+            YIELD_CAP,
+            x0=0.05,
+            tolerance=PRICE_TOLERANCE * max(1.0, dirty_target),
         )
-
-    ytm = 0.05
-    for _ in range(_MAX_ITERATIONS):
-        price, slope = _price_and_slope(profile, ytm)
-        error = price - dirty_target
-        if abs(error) <= _PRICE_TOLERANCE * max(1.0, dirty_target):
-            return ytm
-        if error > 0:
-            lo = ytm
-        else:
-            hi = ytm
-        newton = ytm - error / slope
-        ytm = newton if lo < newton < hi else 0.5 * (lo + hi)
-        if hi - lo < 1e-15:
-            return ytm
-    raise PricingError("yield solver did not converge")
-
-
-def _dirty(profile: CashflowProfile, ytm: float) -> float:
-    base = 1.0 + ytm / profile.frequency
-    return float(profile.amounts @ base**-profile.periods)
+    except SolverError as exc:
+        raise PricingError(f"implied yield: {exc}") from None
 
 
 def _price_and_slope(profile: CashflowProfile, ytm: float) -> tuple[float, float]:

@@ -58,6 +58,13 @@ class TestKnownValues:
         )
         assert result == 0.25
 
+    def test_us_thirty_360_is_not_additive_across_the_31st(self):
+        a, mid, b = date(2001, 5, 13), date(2001, 10, 31), date(2002, 5, 13)
+        us, eu = DayCount.THIRTY_360, DayCount.THIRTY_E_360
+        assert day_count(us, a, mid) + day_count(us, mid, b) == 361
+        assert day_count(us, a, b) == 360
+        assert day_count(eu, a, mid) + day_count(eu, mid, b) == day_count(eu, a, b) == 360
+
 
 class TestInvariants:
     @given(st.sampled_from(list(DayCount)), dates)
@@ -66,7 +73,9 @@ class TestInvariants:
         assert year_fraction(convention, d, d, **kwargs) == 0.0
 
     @given(
-        st.sampled_from([DayCount.ACT_360, DayCount.ACT_365F, DayCount.ACT_ACT_ISDA]),
+        st.sampled_from(
+            [DayCount.ACT_360, DayCount.ACT_365F, DayCount.ACT_ACT_ISDA, DayCount.THIRTY_E_360]
+        ),
         dates,
         dates,
         dates,

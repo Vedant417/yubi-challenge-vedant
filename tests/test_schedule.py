@@ -200,11 +200,13 @@ class TestInvariants:
     @settings(deadline=None)
     @given(random_bonds(), st.floats(0.0, 1.0))
     def test_accrual_is_additive_inside_every_period(self, bond, split):
+        slack = 1 / 360 if bond.day_count is DayCount.THIRTY_360 else 0.0
         for period in build_schedule(bond).periods:
             span = (period.accrual_end - period.accrual_start).days
             mid = period.accrual_start + timedelta(days=int(span * split))
             whole = accrual_fraction(bond, period, period.accrual_start, period.accrual_end)
             left = accrual_fraction(bond, period, period.accrual_start, mid)
             right = accrual_fraction(bond, period, mid, period.accrual_end)
-            assert left + right == pytest.approx(whole, rel=REL, abs=1e-12)
-            assert 0.0 <= left <= whole
+            excess = left + right - whole
+            assert -1e-12 <= excess <= slack + 1e-12
+            assert 0.0 <= left <= whole + slack
