@@ -1,0 +1,30 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13.7"
+      - name: Install pinned dependencies
+        run: pip install -r requirements.lock && pip install --no-deps -e .
+      - name: Lint
+        run: ruff check src tests
+      - name: Test suite with coverage
+        run: python -m pytest --cov=bondengine --cov-report=term-missing
+
+  container:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: One-command run (must finish within 3 minutes)
+        timeout-minutes: 3
+        run: make run
+      - name: Test suite inside the production image
+        run: make test
