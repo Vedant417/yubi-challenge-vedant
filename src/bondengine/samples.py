@@ -218,7 +218,11 @@ def _invalid_bond_rows(template: Bond) -> list[dict[str, str]]:
     base = _bond_row(template)
     return [
         {**base, "isin": "INE90001X07A", "coupon_rate": "7.25"},
-        {**base, "isin": "INE90002X07B", "maturity_date": "2020-01-01"},
+        {
+            **base,
+            "isin": "INE90002X07B",
+            "maturity_date": (template.issue_date - timedelta(days=1)).isoformat(),
+        },
         {**base, "isin": "INE90003X07C", "day_count": "ACT/366"},
         dict(base),
     ]

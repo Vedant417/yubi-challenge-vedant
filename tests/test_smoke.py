@@ -3,6 +3,7 @@ import re
 from bondengine import __version__
 from bondengine.cli import main
 
+
 def test_version_is_semver():
     assert len(__version__.split(".")) == 3
 
