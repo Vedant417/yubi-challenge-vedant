@@ -248,7 +248,8 @@ def _trades(
     trades_per_bond: int,
 ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
     isins = sorted(quotes)
-    chosen = [isins[int(i)] for i in rng.choice(len(isins), size=traded_bonds, replace=False)]
+    size = min(traded_bonds, len(isins))
+    chosen = [isins[int(i)] for i in rng.choice(len(isins), size=size, replace=False)]
     rows, truth = [], []
     for isin in sorted(chosen):
         reference = quotes[isin]
