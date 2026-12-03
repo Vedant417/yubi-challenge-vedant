@@ -118,7 +118,20 @@ class TestShapes:
     def test_packed_arrays_are_read_only(self):
         book = pack(MIXED_BOOK, SETTLE)
         with pytest.raises(ValueError):
-            book.amounts[0, 0] = 0.0
+            book.blocks[0].amounts[0, 0] = 0.0
+        with pytest.raises(ValueError):
+            book.accrued[0] = 0.0
+
+    def test_blocks_partition_rows_and_stay_at_least_half_full(self):
+        book = pack([*MIXED_BOOK, make_bond("MATURED", 12)], SETTLE)
+        rows = np.sort(np.concatenate([b.rows for b in book.blocks]))
+        assert rows.tolist() == list(range(len(MIXED_BOOK)))
+        for block in book.blocks:
+            width = block.amounts.shape[1]
+            lengths = np.count_nonzero(block.periods, axis=1)
+            assert (lengths <= width).all()
+            if width > 4:
+                assert (lengths > width // 2).all()
 
     def test_deterministic(self):
         book = pack(MIXED_BOOK, SETTLE)

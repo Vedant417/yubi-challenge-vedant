@@ -16,20 +16,41 @@ from bondengine.pricing import (
 )
 
 MAX_ITERATIONS = 100
+MIN_BLOCK_WIDTH = 4
+
+
+@dataclass(frozen=True, slots=True, eq=False)
+class Block:
+    rows: np.ndarray
+    amounts: np.ndarray
+    periods: np.ndarray
+    frequency: np.ndarray
 
 
 @dataclass(frozen=True, slots=True, eq=False)
 class PackedBook:
     isins: tuple[str, ...]
     settlements: tuple[date, ...]
-    amounts: np.ndarray
-    periods: np.ndarray
+    blocks: tuple[Block, ...]
     frequency: np.ndarray
     accrued: np.ndarray
     errors: dict[int, str]
 
     def __len__(self) -> int:
         return len(self.isins)
+
+    @property
+    def cells(self) -> int:
+        return sum(b.amounts.size for b in self.blocks)
+
+    @property
+    def fill_ratio(self) -> float:
+        filled = sum(int(np.count_nonzero(b.periods)) for b in self.blocks)
+        return filled / self.cells if self.cells else 1.0
+
+    @property
+    def nbytes(self) -> int:
+        return sum(b.amounts.nbytes + b.periods.nbytes for b in self.blocks)
 
 
 @dataclass(frozen=True, slots=True, eq=False)
@@ -68,29 +89,40 @@ def pack(bonds: Sequence[Bond], settlements: date | Sequence[date]) -> PackedBoo
             profiles.append(None)
             errors[i] = str(exc)
 
-    width = max((len(p.amounts) for p in profiles if p is not None), default=1)
-    amounts = np.zeros((n, width))
-    periods = np.zeros((n, width))
     frequency = np.ones(n)
     accrued = np.zeros(n)
+    lengths = np.zeros(n, dtype=np.int64)
     for i, profile in enumerate(profiles):
-        if profile is None:
-            continue
-        k = len(profile.amounts)
-        amounts[i, :k] = profile.amounts
-        periods[i, :k] = profile.periods
-        frequency[i] = profile.frequency
-        accrued[i] = profile.accrued
+        if profile is not None:
+            frequency[i] = profile.frequency
+            accrued[i] = profile.accrued
+            lengths[i] = len(profile.amounts)
 
-    for array in (amounts, periods, frequency, accrued):
-        array.flags.writeable = False
+    widths = _block_width(lengths)
+    blocks = []
+    for width in np.unique(widths[lengths > 0]):
+        rows = np.flatnonzero((widths == width) & (lengths > 0))
+        amounts = np.zeros((rows.size, int(width)))
+        periods = np.zeros((rows.size, int(width)))
+        for r, i in enumerate(rows):
+            k = lengths[i]
+            amounts[r, :k] = profiles[i].amounts
+            periods[r, :k] = profiles[i].periods
+        blocks.append(
+            Block(
+                rows=_frozen(rows),
+                amounts=_frozen(amounts),
+                periods=_frozen(periods),
+                frequency=_frozen(frequency[rows]),
+            )
+        )
+
     return PackedBook(
         isins=tuple(b.isin for b in bonds),
         settlements=tuple(settlements),
-        amounts=amounts,
-        periods=periods,
-        frequency=frequency,
-        accrued=accrued,
+        blocks=tuple(blocks),
+        frequency=_frozen(frequency),
+        accrued=_frozen(accrued),
         errors=errors,
     )
 
@@ -117,27 +149,45 @@ def batch_yield_from_price(book: PackedBook, clean_prices: float | Sequence[floa
     for i in np.flatnonzero(bad_price):
         errors.setdefault(int(i), f"clean price must be positive, got {clean[i]}")
 
-    lo = np.full(n, YIELD_FLOOR)
-    hi = np.full(n, YIELD_CAP)
-    every_row = np.arange(n)
-    price_at_lo, _ = _price_and_slope(book, every_row, lo)
-    price_at_hi, _ = _price_and_slope(book, every_row, hi)
+    blocked = np.zeros(n, dtype=bool)
+    blocked[list(errors)] = True
+    y = np.full(n, np.nan)
+    for block in book.blocks:
+        rows = block.rows
+        solved, outside, stalled = _solve_block(
+            block, target[rows], tolerance[rows], ~blocked[rows]
+        )
+        y[rows] = solved
+        for i in rows[outside]:
+            errors.setdefault(int(i), f"implied yield outside [{YIELD_FLOOR:.0%}, {YIELD_CAP:.0%}]")
+        for i in rows[stalled]:
+            errors.setdefault(
+                int(i), f"yield solver did not converge in {MAX_ITERATIONS} iterations"
+            )
+    return _analytics(book, y, errors)
+
+
+def _solve_block(
+    block: Block, target: np.ndarray, tolerance: np.ndarray, usable: np.ndarray
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    m = target.size
+    lo = np.full(m, YIELD_FLOOR)
+    hi = np.full(m, YIELD_CAP)
+    every_row = np.arange(m)
+    price_at_lo, _ = _price_and_slope(block, every_row, lo)
+    price_at_hi, _ = _price_and_slope(block, every_row, hi)
     with np.errstate(invalid="ignore"):
         bracketed = (price_at_hi <= target) & (target <= price_at_lo)
-    for i in np.flatnonzero(~bracketed):
-        errors.setdefault(
-            int(i), f"implied yield outside [{YIELD_FLOOR:.0%}, {YIELD_CAP:.0%}]"
-        )
+    outside = usable & ~bracketed
 
-    y = np.full(n, 0.05)
-    active = np.ones(n, dtype=bool)
-    active[list(errors)] = False
+    y = np.full(m, 0.05)
+    active = usable & bracketed
     for _ in range(MAX_ITERATIONS):
         idx = np.flatnonzero(active)
         if idx.size == 0:
             break
         current = y[idx]
-        price, slope = _price_and_slope(book, idx, current)
+        price, slope = _price_and_slope(block, idx, current)
         error = price - target[idx]
         done = np.abs(error) <= tolerance[idx]
         rising = error > 0
@@ -150,27 +200,16 @@ def batch_yield_from_price(book: PackedBook, clean_prices: float | Sequence[floa
         lo[idx] = new_lo
         hi[idx] = new_hi
         active[idx] = ~done & ((new_hi - new_lo) > 1e-15)
-
-    for i in np.flatnonzero(active):
-        errors.setdefault(int(i), f"yield solver did not converge in {MAX_ITERATIONS} iterations")
-    return _analytics(book, y, errors)
-
-
-def _discount(base: np.ndarray, first: np.ndarray, width: int) -> np.ndarray:
-    v = 1.0 / base
-    ladder = np.empty((v.size, width))
-    ladder[:, 0] = v**first
-    ladder[:, 1:] = v[:, None]
-    return np.cumprod(ladder, axis=1)
+    return y, outside, active
 
 
 def _price_and_slope(
-    book: PackedBook, idx: np.ndarray, y: np.ndarray
+    block: Block, idx: np.ndarray, y: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    if idx.size == len(book):
-        amounts, periods, frequency = book.amounts, book.periods, book.frequency
+    if idx.size == block.rows.size:
+        amounts, periods, frequency = block.amounts, block.periods, block.frequency
     else:
-        amounts, periods, frequency = book.amounts[idx], book.periods[idx], book.frequency[idx]
+        amounts, periods, frequency = block.amounts[idx], block.periods[idx], block.frequency[idx]
     base = 1.0 + y / frequency
     pv = amounts * _discount(base, periods[:, 0], periods.shape[1])
     price = pv.sum(axis=1)
@@ -179,17 +218,22 @@ def _price_and_slope(
 
 
 def _analytics(book: PackedBook, y: np.ndarray, errors: dict[int, str]) -> BatchResult:
+    n = len(book)
     y = y.copy()
     y[list(errors)] = np.nan
-    f = book.frequency
-    t = book.periods
+    dirty = np.full(n, np.nan)
+    macaulay = np.full(n, np.nan)
+    convexity = np.full(n, np.nan)
     with np.errstate(invalid="ignore", divide="ignore", over="ignore"):
-        base = 1.0 + y / f
-        pv = book.amounts * _discount(base, t[:, 0], t.shape[1])
-        dirty = pv.sum(axis=1)
-        macaulay = (pv * t).sum(axis=1) / (f * dirty)
-        modified = macaulay / base
-        convexity = (pv * t * (t + 1.0)).sum(axis=1) / (f * f * base * base * dirty)
+        for block in book.blocks:
+            rows, f, t = block.rows, block.frequency, block.periods
+            base = 1.0 + y[rows] / f
+            pv = block.amounts * _discount(base, t[:, 0], t.shape[1])
+            value = pv.sum(axis=1)
+            dirty[rows] = value
+            macaulay[rows] = (pv * t).sum(axis=1) / (f * value)
+            convexity[rows] = (pv * t * (t + 1.0)).sum(axis=1) / (f * f * base * base * value)
+        modified = macaulay / (1.0 + y / book.frequency)
     dirty[list(errors)] = np.nan
     return BatchResult(
         isins=book.isins,
@@ -203,3 +247,21 @@ def _analytics(book: PackedBook, y: np.ndarray, errors: dict[int, str]) -> Batch
         dv01=modified * dirty * 1e-4,
         errors=errors,
     )
+
+
+def _discount(base: np.ndarray, first: np.ndarray, width: int) -> np.ndarray:
+    v = 1.0 / base
+    ladder = np.empty((v.size, width))
+    ladder[:, 0] = v**first
+    ladder[:, 1:] = v[:, None]
+    return np.cumprod(ladder, axis=1)
+
+
+def _block_width(lengths: np.ndarray) -> np.ndarray:
+    exponent = np.ceil(np.log2(np.maximum(lengths, 1)))
+    return np.maximum(MIN_BLOCK_WIDTH, 2 ** exponent.astype(np.int64))
+
+
+def _frozen(array: np.ndarray) -> np.ndarray:
+    array.flags.writeable = False
+    return array
