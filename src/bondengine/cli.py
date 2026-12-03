@@ -3,7 +3,10 @@ import json
 import sys
 from pathlib import Path
 
+import uvicorn
+
 from bondengine import __version__
+from bondengine.api import create_app
 from bondengine.bench import render as render_bench
 from bondengine.bench import run_benchmarks
 from bondengine.io import InputError
@@ -39,7 +42,22 @@ def main(argv: list[str] | None = None) -> int:
     bench_cmd.add_argument("--repeat", type=int, default=5)
     bench_cmd.add_argument("--json", type=Path, default=None)
 
+    serve_cmd = sub.add_parser("serve", help="start the web UI and JSON API")
+    serve_cmd.add_argument("--data", type=Path, default=DEFAULT_SAMPLE)
+    serve_cmd.add_argument("--host", default="127.0.0.1")
+    serve_cmd.add_argument("--port", type=int, default=8000)
+
     args = parser.parse_args(argv)
+    if args.command == "serve":
+        try:
+            if not (args.data / "bonds.csv").exists():
+                generate_sample(args.data)
+            app = create_app(args.data)
+        except InputError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        uvicorn.run(app, host=args.host, port=args.port)
+        return 0
     if args.command == "bench":
         results = run_benchmarks(sizes=args.sizes, repeat=args.repeat)
         print(render_bench(results))

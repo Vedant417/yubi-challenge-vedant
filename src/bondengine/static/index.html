@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bondengine</title>
+<style>
+  :root {
+    --ink: #1c2330; --muted: #6b7486; --line: #e3e6ec; --panel: #ffffff;
+    --bg: #f5f6f8; --accent: #2457d6; --cheap: #0f7b4f; --rich: #b3261e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+         color: var(--ink); background: var(--bg); }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 18px 28px;
+           background: var(--panel); border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: -0.01em; }
+  header .meta { color: var(--muted); }
+  .stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; padding: 18px 28px 0; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; }
+  .stat b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+  main { display: grid; grid-template-columns: 420px 1fr; gap: 18px; padding: 18px 28px 28px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px; }
+  h2 { margin: 0 0 14px; font-size: 15px; }
+  form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 12px; }
+  label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+  input, select { font: inherit; color: var(--ink); padding: 7px 9px; border: 1px solid var(--line);
+                  border-radius: 6px; background: #fff; }
+  .wide { grid-column: 1 / -1; }
+  .mode { display: flex; gap: 6px; }
+  button { font: inherit; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--line);
+           background: #fff; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  button.active { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .error { color: var(--rich); min-height: 1.2em; margin: 10px 0 0; }
+  dl { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin: 14px 0 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { padding: 7px 8px; border-bottom: 1px solid var(--line); text-align: right; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .CHEAP { color: var(--cheap); font-weight: 600; }
+  .RICH { color: var(--rich); font-weight: 600; }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+  .toolbar h2 { margin: 0; }
+  .scroll { max-height: 260px; overflow: auto; margin-top: 14px; }
+  @media (max-width: 980px) { main { grid-template-columns: 1fr; }
+                              .stats { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>bondengine</h1>
+  <span class="meta" id="meta">loading market data...</span>
+</header>
+
+<div class="stats">
+  <div class="stat"><b id="s-bonds">-</b><span>bonds loaded</span></div>
+  <div class="stat"><b id="s-priced">-</b><span>quotes priced</span></div>
+  <div class="stat"><b id="s-cheap">-</b><span>cheap signals</span></div>
+  <div class="stat"><b id="s-rich">-</b><span>rich signals</span></div>
+  <div class="stat"><b id="s-time">-</b><span>pipeline ms</span></div>
+</div>
+
+<main>
+  <section>
+    <h2>Price a bond</h2>
+    <form id="pricer">
+      <label>Issue date<input name="issue_date" type="date" value="2024-01-15" required></label>
+      <label>Maturity date<input name="maturity_date" type="date" value="2029-01-15" required></label>
+      <label>Coupon (%)<input name="coupon" type="number" step="0.0001" value="7.25" required></label>
+      <label>Frequency
+        <select name="frequency">
+          <option value="SEMI_ANNUAL">Semi-annual</option><option value="ANNUAL">Annual</option>
+          <option value="QUARTERLY">Quarterly</option><option value="MONTHLY">Monthly</option>
+        </select>
+      </label>
+      <label>Day count
+        <select name="day_count">
+          <option>ACT/ACT ICMA</option><option>30/360</option><option>30E/360</option>
+          <option>ACT/365F</option><option>ACT/360</option><option>ACT/ACT ISDA</option>
+        </select>
+      </label>
+      <label>Rating
+        <select name="rating">
+          <option value="">Unrated</option><option selected>AAA</option><option>AA+</option>
+          <option>AA</option><option>A</option><option>BBB</option>
+        </select>
+      </label>
+      <div class="wide mode">
+        <button type="button" data-mode="ytm" class="active">From yield</button>
+        <button type="button" data-mode="clean_price">From clean price</button>
+      </div>
+      <label class="wide"><span id="input-label">Yield to maturity (%)</span>
+        <input name="value" type="number" step="0.0001" value="7.5" required>
+      </label>
+      <button class="primary wide" type="submit">Price</button>
+    </form>
+    <p class="error" id="error"></p>
+    <dl id="result"></dl>
+    <div class="scroll"><table id="cashflows"></table></div>
+  </section>
+
+  <section>
+    <div class="toolbar">
+      <h2>Largest mispricings vs rating curve</h2>
+      <div class="mode" id="filters">
+        <button type="button" data-signal="" class="active">All</button>
+        <button type="button" data-signal="CHEAP">Cheap</button>
+        <button type="button" data-signal="RICH">Rich</button>
+      </div>
+    </div>
+    <table id="valuations"></table>
+  </section>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  let mode = "ytm";
+
+  function fill(table, headers, rows) {
+    table.replaceChildren();
+    const head = table.insertRow();
+    headers.forEach((h) => { const th = document.createElement("th"); th.textContent = h; head.appendChild(th); });
+    rows.forEach((cells) => {
+      const tr = table.insertRow();
+      cells.forEach(([text, cls]) => { const td = tr.insertCell(); td.textContent = text; if (cls) td.className = cls; });
+    });
+  }
+
+  const fmt = (x, d) => (x === null || x === undefined || x === "" ? "-" : Number(x).toFixed(d));
+
+  async function loadOverview() {
+    const [health, summary] = await Promise.all([fetch("/health"), fetch("/summary")].map((p) => p.then((r) => r.json())));
+    $("meta").textContent = `v${health.version} | market as of ${health.market_as_of}`;
+    $("s-bonds").textContent = summary.bonds_loaded;
+    $("s-priced").textContent = summary.quotes_priced;
+    $("s-cheap").textContent = summary.signals.CHEAP ?? 0;
+    $("s-rich").textContent = summary.signals.RICH ?? 0;
+    $("s-time").textContent = (summary.stage_seconds.total * 1000).toFixed(0);
+  }
+
+  async function loadValuations(signal) {
+    const rows = await (await fetch(`/valuations?limit=25&signal=${signal}`)).json();
+    fill($("valuations"), ["ISIN", "Rating", "Maturity", "Quote", "YTM %", "Mod dur", "Gap bp", "Signal"],
+      rows.map((r) => [[r.isin], [r.rating], [r.maturity], [fmt(r.quote_clean, 3)],
+        [fmt(r.ytm * 100, 3)], [fmt(r.modified_duration, 2)], [fmt(r.rich_cheap_bps, 1), r.signal],
+        [r.signal, r.signal]]));
+  }
+
+  document.querySelectorAll("[data-mode]").forEach((b) => b.addEventListener("click", () => {
+    mode = b.dataset.mode;
+    document.querySelectorAll("[data-mode]").forEach((x) => x.classList.toggle("active", x === b));
+    $("input-label").textContent = mode === "ytm" ? "Yield to maturity (%)" : "Clean price (per 100)";
+    document.querySelector("[name=value]").value = mode === "ytm" ? "7.5" : "99.25";
+  }));
+
+  document.querySelectorAll("[data-signal]").forEach((b) => b.addEventListener("click", () => {
+    document.querySelectorAll("[data-signal]").forEach((x) => x.classList.toggle("active", x === b));
+    loadValuations(b.dataset.signal);
+  }));
+
+  $("pricer").addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const f = new FormData(event.target);
+    const value = Number(f.get("value"));
+    const body = {
+      issue_date: f.get("issue_date"), maturity_date: f.get("maturity_date"),
+      coupon_rate: Number(f.get("coupon")) / 100, frequency: f.get("frequency"),
+      day_count: f.get("day_count"), rating: f.get("rating") || null,
+      [mode]: mode === "ytm" ? value / 100 : value,
+    };
+    $("error").textContent = "";
+    const response = await fetch("/price", { method: "POST", headers: { "Content-Type": "application/json" },
+                                             body: JSON.stringify(body) });
+    const data = await response.json();
+    if (!response.ok) {
+      $("error").textContent = typeof data.detail === "string" ? data.detail : data.detail.map((d) => d.msg).join("; ");
+      $("result").replaceChildren(); $("cashflows").replaceChildren();
+      return;
+    }
+    const p = data.pricing, fv = data.fair_value;
+    const items = [
+      ["Settlement", p.settlement], ["Clean price", fmt(p.clean_price, 4)], ["Accrued", fmt(p.accrued_interest, 4)],
+      ["Dirty price", fmt(p.dirty_price, 4)], ["Yield to maturity", fmt(p.yield_to_maturity * 100, 4) + " %"],
+      ["Modified duration", fmt(p.modified_duration, 4)], ["Convexity", fmt(p.convexity, 3)],
+      ["DV01 per 100", fmt(p.dv01, 5)],
+      ["Model clean (rating curve)", fv ? fmt(fv.clean_price, 4) : (data.fair_value_error || "unrated")],
+      ["Model Z-spread", fv ? fmt(fv.z_spread * 1e4, 1) + " bp" : "-"],
+    ];
+    $("result").replaceChildren(...items.flatMap(([k, v]) => {
+      const dt = document.createElement("dt"); dt.textContent = k;
+      const dd = document.createElement("dd"); dd.textContent = v;
+      return [dt, dd];
+    }));
+    fill($("cashflows"), ["Pays", "Accrual end", "Coupon", "Principal"],
+      data.cashflows.map((c) => [[c.payment_date + (c.is_stub ? " (stub)" : "")], [c.accrual_end],
+        [fmt(c.coupon, 4)], [fmt(c.principal, 2)]]));
+  });
+
+  loadOverview();
+  loadValuations("");
+</script>
+</body>
+</html>
