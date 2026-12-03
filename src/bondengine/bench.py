@@ -32,7 +32,7 @@ SCALAR_SAMPLE = 2_000
 
 
 def run_benchmarks(
-    sizes: Sequence[int] = (1_000, 10_000), repeat: int = 5, seed: int = 7
+    sizes: Sequence[int] = (1_000, 10_000, 50_000), repeat: int = 5, seed: int = 7
 ) -> dict:
     return {
         "environment": _environment(),
@@ -62,12 +62,12 @@ def render(results: dict) -> str:
     lines += [
         "",
         "batch yield solve",
-        "   bonds  width   fill    MB  cold pack s  warm pack s  solve s   bonds/s  speedup"
+        "   bonds  blocks  fill    MB  cold pack s  warm pack s  solve s   bonds/s  speedup"
         "  max diff",
     ]
     for b in results["batch"]:
         lines.append(
-            f"  {b['bonds']:>6}  {b['matrix_width']:>5}  {b['fill_ratio']:>5.0%}  "
+            f"  {b['bonds']:>6}  {b['blocks']:>6}  {b['fill_ratio']:>5.0%}  "
             f"{b['packed_mb']:>4.0f}  {b['cold_pack_s']:>11.3f}  {b['warm_pack_s']:>11.3f}  "
             f"{b['batch_solve_median_s']:>7.4f}  {b['throughput_bonds_per_s']:>8.0f}  "
             f"{b['speedup_vs_scalar']:>6.1f}x  {b['max_abs_yield_diff_vs_scalar']:.1e}"
@@ -146,9 +146,9 @@ def _batch(n: int, repeat: int, seed: int) -> dict:
 
     return {
         "bonds": n,
-        "matrix_width": int(book.amounts.shape[1]),
-        "fill_ratio": float(np.count_nonzero(book.periods)) / book.periods.size,
-        "packed_mb": (book.amounts.nbytes + book.periods.nbytes) / 1e6,
+        "blocks": len(book.blocks),
+        "fill_ratio": book.fill_ratio,
+        "packed_mb": book.nbytes / 1e6,
         "cold_pack_s": cold_pack,
         "warm_pack_s": warm_pack,
         "batch_solve_median_s": statistics.median(solve),
