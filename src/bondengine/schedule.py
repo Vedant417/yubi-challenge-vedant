@@ -51,7 +51,10 @@ def add_months(d: date, months: int, *, end_of_month: bool = False) -> date:
 def accrual_fraction(bond: Bond, period: CouponPeriod, start: date, end: date) -> float:
     if bond.day_count is not DayCount.ACT_ACT_ICMA:
         return year_fraction(bond.day_count, start, end)
+    return notional_fraction(bond, period, start, end)
 
+
+def notional_fraction(bond: Bond, period: CouponPeriod, start: date, end: date) -> float:
     total = 0.0
     k = period.grid_index
     while True:
@@ -69,7 +72,6 @@ def accrual_fraction(bond: Bond, period: CouponPeriod, start: date, end: date) -
         if notional_start <= start:
             return total
         k += 1
-
 
 @lru_cache(maxsize=8192)
 def build_schedule(bond: Bond) -> Schedule:
