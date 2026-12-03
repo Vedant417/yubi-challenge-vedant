@@ -15,5 +15,10 @@ COPY src ./src
 RUN pip install --no-deps .
 
 COPY tests ./tests
+COPY data ./data
 
+RUN useradd --create-home --uid 10001 engine && chown -R engine /app
+USER engine
+
+EXPOSE 8000
 CMD ["bondengine", "demo"]
