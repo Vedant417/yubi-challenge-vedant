@@ -20,6 +20,7 @@ dev = [
     "pytest-cov==6.0.0",
     "hypothesis==6.115.0",
     "ruff==0.8.3",
+    "httpx==0.28.1",
 ]
 
 [project.scripts]
@@ -27,6 +28,9 @@ bondengine = "bondengine.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+bondengine = ["static/*.html"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

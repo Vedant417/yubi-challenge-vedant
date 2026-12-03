@@ -1,8 +1,11 @@
 import argparse
+import json
 import sys
 from pathlib import Path
 
 from bondengine import __version__
+from bondengine.bench import render as render_bench
+from bondengine.bench import run_benchmarks
 from bondengine.io import InputError
 from bondengine.pipeline import RunReport, run
 from bondengine.samples import DEFAULT_SEED, generate_sample
@@ -31,7 +34,20 @@ def main(argv: list[str] | None = None) -> int:
     gen_cmd.add_argument("--bonds", type=int, default=500)
     gen_cmd.add_argument("--seed", type=int, default=DEFAULT_SEED)
 
+    bench_cmd = sub.add_parser("bench", help="measure latency, throughput and calibration")
+    bench_cmd.add_argument("--sizes", type=int, nargs="+", default=[1_000, 10_000, 50_000])
+    bench_cmd.add_argument("--repeat", type=int, default=5)
+    bench_cmd.add_argument("--json", type=Path, default=None)
+
     args = parser.parse_args(argv)
+    if args.command == "bench":
+        results = run_benchmarks(sizes=args.sizes, repeat=args.repeat)
+        print(render_bench(results))
+        if args.json is not None:
+            args.json.parent.mkdir(parents=True, exist_ok=True)
+            args.json.write_text(json.dumps(results, indent=2, default=str) + "\n")
+        return 0
+
     try:
         if args.command == "generate":
             summary = generate_sample(args.out, bonds=args.bonds, seed=args.seed)

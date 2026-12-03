@@ -1,0 +1,17 @@
+OPTIMISATION LOG (10k bonds unless stated)
+1. base ** -t -> cumprod:           0.053s -> 0.040s  (-25%, smaller than expected)
+2. power-of-two bucketing:          fill 6% -> 71%, 57MB -> 5MB, 0.431s -> 0.020s (21x)
+3. cache tiling (50k bonds):        0.583s -> 0.191s (3.1x), 86k -> 262k bonds/s
+Parity vs scalar engine: <= 1e-13 throughout
+Elasticity: robust MAE 4.91 vs OLS 69.56, 95% CI coverage 94%
+Pipeline 500 bonds: ~0.5s
+Bottleneck at 10x: cold pack ~380us/bond (Python schedule build)
+
+AI AUDIT LOG
+1. Assumed Python 3.12 -> install failed on 3.13.7
+2. Claimed accrual additive for all day-counts -> Hypothesis found 30/360 US counterexample (+1 day)
+3. Then claimed error one-sided -> Hypothesis found -1 day case
+4. Benchmark drew random prices independent of maturity -> impossible yields
+5. Guessed pow() was the bottleneck -> only 25% gain; profiling showed 94% padding waste
+6. Hardcoded 2020-01-01 as "always before issue" -> valid for some seeds
+7. Generator crashed when bonds < traded_bonds
