@@ -3,7 +3,7 @@
 **Candidate Name:** Vedant Vyas
 **Institution & Roll Identifier:** VIT Bhopal University | 23BAI11349
 **GitHub Repository Link:** https://github.com/Vedant417/yubi-challenge-vedant
-**Target Commit Hash:** `COMMIT_SHA`
+**Target Commit Hash:** `1ac3911` (code freeze; the following commit only records this hash)
 
 ## 1. Problem Definition
 
